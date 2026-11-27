@@ -4,9 +4,9 @@ char str[10] = "abcdefghij";
 
 typedef int (*q)[10];
 
-q r();
+int r();
 
-q k;
+int k;
 
 char *(*fp)(int, float *);
 char *(*fp)(int, float *);
@@ -44,24 +44,31 @@ int x(int (*)());
 void buffalo(int);
 
 int main(int argc, char **argv) {
-  void (*a)(int);
-  int b;
+  char *x = argv[1];
+  int length = 5;
 
-  a = buffalo;
+  typedef int bool;
+  int true = 1;
+  int false = 0;
 
-  int *other = &minusone;
+  int swap = true;
 
-  int i;
+  while (swap) {
+    swap = false;
 
-  for (i = 0;(i = 0);i = 0) {
-    struct a {
-      int y;
-    } q;
+    for (int i = 0; i < length - 1; i = i + 1) {
+      if (x[i] > x[i + 1]) {
+        swap = 1;
+        char temp = x[i];
+        x[i] = x[i + 1];
+        x[i + 1] = temp;
+      }
+    }
   }
 
-  struct a x;
-  takesa(&x, 0, 0);
-  return 0;
+  for (int i = 0L; i < length - 1; i = i + 1) {
+    // printf("%c", argv[i]);
+  }
 }
 
 int brother() {
