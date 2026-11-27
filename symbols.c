@@ -9,358 +9,305 @@
 #include "symbols.h"
 #include "types.h"
 
-struct Func *cur_func = NULL;
-
 // TODO: handle partial definitions
+
+// TODO: handle resizing symbol table
+#define MAP_SIZE 256
+
 char *symbol_repr[] = {
     [S_TYPEDEF] = "typedef", [S_GLOBAL] = "global",         [S_VAR] = "var",
     [S_PARAM] = "param",     [S_ENUM_CONST] = "enum const", [S_FUNC] = "func"};
 
-// parent table type
-struct Table {
-  struct Table *next;
-  char *name;
-  struct Def {
-    struct Def *next;
-  } *def;
-};
+typedef struct HashEntry {
+  char *key;
+  void *data;
+  struct HashEntry *next; // chaining collisions
+} HashEntry;
 
-struct SymbolTable {
-  struct SymbolTable *next;
-  char *name;
-  struct SymDef {
-    struct SymDef *next;
-    struct Symbol *sym;
-  } *def;
-} *symbol_table;
+typedef struct {
+  HashEntry *entries[MAP_SIZE];
+} HashMap;
 
-struct StructTable {
-  struct StructTable *next;
-  char *name;
-  struct StDef {
-    struct StDef *next;
-    struct Struct *struc;
-  } *def;
-} *struct_table;
+// sdbm hash algorithm
+int hash_str(char *str) {
+  int hash = 0;
 
-struct Scope {
-  struct Scope *next;
-  struct Table *table;
-};
+  for (int i = 0; str[i]; i++) {
+    hash = hash * 65599 + str[i];
+  }
 
-struct Scope *struct_scope = NULL;
-struct Scope *symbol_scope = NULL;
-
-void new_scope() {
-  struct Scope *new_symbol_scope = malloc(sizeof(*new_symbol_scope));
-  *new_symbol_scope = (struct Scope){.table = NULL, .next = symbol_scope};
-  symbol_scope = new_symbol_scope;
-
-  struct Scope *new_struct_scope = malloc(sizeof(*new_struct_scope));
-  *new_struct_scope = (struct Scope){.table = NULL, .next = struct_scope};
-  struct_scope = new_struct_scope;
+  return hash;
 }
 
-void add_to_scope(struct Scope **scope, struct Table *table) {
-  struct Scope *new = malloc(sizeof(*scope));
+void add_entry(HashMap *map, char *key, void *data) {
+  int hash = hash_str(key) % MAP_SIZE;
 
-  new->table = table;
+  // NULL if entry was empty before
+  HashEntry *next = map->entries[hash];
+
+  map->entries[hash] = malloc(sizeof(HashEntry));
+  *map->entries[hash] =
+      (HashEntry){.key = strdup(key), .data = data, .next = next};
+}
+
+// returns NULL if there is no entry
+void *get_entry(HashMap *map, char *key) {
+  int hash = hash_str(key) % MAP_SIZE;
+  HashEntry *entry = map->entries[hash];
+
+  while (entry != NULL) {
+    if (!strcmp(entry->key, key)) {
+      return entry->data;
+    } else {
+      entry = entry->next;
+    }
+  }
+
+  return NULL;
+}
+
+// pops entry and returns data of the entry
+void *pop_entry(HashMap *map, char *key) {
+  int hash = hash_str(key) % MAP_SIZE;
+  HashEntry **entry = &map->entries[hash];
+
+  while (*entry != NULL) {
+    if (!strcmp((*entry)->key, key)) {
+      HashEntry *old = *entry;
+      void *data = old->data;
+
+      (*entry) = (*entry)->next;
+
+      free(old->key);
+      free(old);
+
+      return old->data;
+    } else {
+      entry = &(*entry)->next;
+    }
+  }
+
+  // *entry == NULL
+  // couldn't find entry
+  // this probably shouldn't happen
+  FAIL;
+  return NULL;
+}
+
+// scoping could instead be implemented as a stack of hash tables
+typedef struct Scope {
+  struct Scope *next;
+  char *name;
+} Scope;
+
+typedef struct {
+  HashMap *map;
+  Scope *scope;
+} SymbolTable;
+
+SymbolTable symbol_table, tag_table;
+
+void new_scope() {
+  Scope *new_symbol_scope = malloc(sizeof(*new_symbol_scope));
+  *new_symbol_scope = (Scope){.name = NULL, .next = symbol_table.scope};
+  symbol_table.scope = new_symbol_scope;
+
+  Scope *new_tag_scope = malloc(sizeof(*new_tag_scope));
+  *new_tag_scope = (Scope){.name = NULL, .next = tag_table.scope};
+  tag_table.scope = new_tag_scope;
+}
+
+void add_to_scope(SymbolTable *table, char *name) {
+  Scope **scope = &table->scope;
+  struct Scope *new = malloc(sizeof(*new));
+
+  new->name = strdup(name);
   new->next = *scope;
   *scope = new;
 }
 
 // pop all definitions from this last scope
 // free scope and def structs
-void free_scope(struct Scope **the_scope) {
-  struct Scope *scope = *the_scope;
+void leave_scope(SymbolTable *table) {
+  Scope **scope = &table->scope;
+
   while (1) {
-    if (scope->table == NULL) {
-      struct Scope *old = scope;
-      *the_scope = scope->next;
+    if ((*scope)->name == NULL) {
+      struct Scope *old = *scope;
+      *scope = (*scope)->next;
       free(old);
       break;
     }
 
-    struct Table *table = scope->table;
-    struct Def *old_d = table->def;
+    void *data = pop_entry(table->map, (*scope)->name);
 
-    table->def = table->def->next;
+    // leaks data
+    // TODO: use refcounting for ast nodes and types
+    free(data);
 
-    free(old_d);
-
-    struct Scope *old = scope;
-    scope = scope->next;
+    struct Scope *old = *scope;
+    *scope = (*scope)->next;
     free(old);
   }
 }
-
-void free_symbol_scope() {
-  struct Scope *scope = symbol_scope;
-
-  while (1) {
-    if (scope->table == NULL) {
-      struct Scope *old = scope;
-      symbol_scope = scope->next;
-      free(old);
-      break;
-    }
-
-    struct Table *table = scope->table;
-    struct SymDef *old_d = (void *)table->def;
-    table->def = table->def->next;
-
-    // TODO could free symbol data if it is unused
-    // could use refcounting
-    free(old_d->sym);
-    free(old_d);
-
-    struct Scope *old = scope;
-    scope = scope->next;
-    free(old);
-  }
-}
-
-void free_struct_scope() { free_scope(&struct_scope); }
 
 // exit a scope
 void exit_scope() {
-  if (symbol_scope == NULL) {
+  if (symbol_table.scope == NULL) {
     printf("Compiler error\n");
     FAIL;
   }
 
-  free_symbol_scope();
-  free_struct_scope();
+  leave_scope(&symbol_table);
+  leave_scope(&tag_table);
 }
 
 // finds if name is in current scope
-struct Def *find_in_scope(char *name, struct Scope *scope) {
-  if (scope == NULL) {
+void *find_in_scope(char *name, SymbolTable *table) {
+  if (table->scope == NULL) {
     return NULL;
   }
 
-  while (scope->table != NULL) {
-    if (!strcmp(name, scope->table->name)) {
-      return scope->table->def;
+  Scope *scope = table->scope;
+
+  while (scope->name != NULL) {
+    if (!strcmp(name, scope->name)) {
+      return get_entry(table->map, scope->name);
     }
 
     scope = scope->next;
   }
-
-  return NULL;
-}
-
-// find entry for identifier in table
-struct Table *find_in_table(char *name, struct Table *table) {
-  while (table != NULL) {
-    if (!strcmp(name, table->name)) {
-      return table;
-    }
-
-    table = table->next;
-  }
-
-  return NULL;
-}
-
-// lookup symbol in symbol table
-struct Symbol *lookup_symbol(char *name) {
-  struct SymbolTable *table = (void *)find_in_table(name, (void *)symbol_table);
-
-  if (table && table->def)
-    return table->def->sym;
-
-  return NULL;
-}
-
-// lookup struct in struct table
-struct Struct *lookup_struct(char *name) {
-  struct StructTable *table = (void *)find_in_table(name, (void *)struct_table);
-
-  if (table && table->def)
-    return table->def->struc;
 
   return NULL;
 }
 
 // define a new symbol
-// use other functions for defining functions/globals
-// always returns pointer to new symbol
+// not for defining func/globals that have multiple declarations
+// always returns pointer to new struct
+// fails if already defined
 struct Symbol *add_symbol(char *name) {
-  if (symbol_scope) {
-    if (find_in_scope(name, symbol_scope)) {
+  if (symbol_table.scope) {
+    if (find_in_scope(name, &symbol_table)) {
       printf("Semantic error: redefining %s in same scope\n", name);
       FAIL;
     }
-  } else {
-    struct SymbolTable *table =
-        (void *)find_in_table(name, (void *)symbol_table);
-
-    if (table && table->def) {
-      printf("Semantic error: redefining %s\n", name);
-      FAIL;
-    }
+  } else if (get_entry(symbol_table.map, name)) {
+    printf("Semantic error: redefining %s\n", name);
+    FAIL;
   }
 
-  struct SymDef *def = calloc(1, sizeof(*def));
+  struct Symbol *symbol = calloc(1, sizeof(*symbol));
 
-  struct SymbolTable *table = (void *)find_in_table(name, (void *)symbol_table);
+  add_entry(symbol_table.map, name, symbol);
 
-  if (table) {
-    def->next = table->def;
-    table->def = def;
-  } else {
-    def->next = NULL;
-    table = malloc(sizeof(*table));
-    table->name = malloc(strlen(name) + 1);
-    strcpy(table->name, name);
-    table->def = def;
-    table->next = symbol_table;
-    symbol_table = table;
+  if (symbol_table.scope) {
+    add_to_scope(&symbol_table, name);
   }
 
-  if (symbol_scope)
-    add_to_scope(&symbol_scope, (void *)table);
-
-  def->sym = calloc(1, sizeof(*def->sym));
-
-  return def->sym;
+  return symbol;
 }
 
 // define global
 // can return pointer to incomplete definition
-struct Global *add_global(char *name) {
+// takes ownership of type
+struct Global *add_global(char *name, struct Type *type) {
   // globals can only be defined outside of scope
-  if (symbol_scope)
+  if (symbol_table.scope)
     FAIL;
 
-  struct SymbolTable *table = (void *)find_in_table(name, (void *)symbol_table);
+  struct Symbol *entry = get_entry(symbol_table.map, name);
 
-  if (table) {
-    if (table->def) {
-      if (table->def->sym->kind == S_GLOBAL) {
-        return table->def->sym->global;
+  if (entry) {
+    if (entry->kind == S_GLOBAL) {
+      if (type_eq(entry->global->type, type)) {
+        free_type(type);
+        return entry->global;
       } else {
-        printf("Semantic error: redefining symbol %s as global\n", name);
+        printf("Semantic error: redefining global with different type\n");
         FAIL;
       }
     }
-  } else {
-    table = malloc(sizeof(*table));
-    table->name = malloc(strlen(name) + 1);
-    strcpy(table->name, name);
-    table->next = symbol_table;
-    symbol_table = table;
   }
 
-  struct SymDef *def = calloc(1, sizeof(*def));
-  def->next = table->def;
-  table->def = def;
+  struct Symbol *symbol = add_symbol(name);
+  symbol->kind = S_GLOBAL;
+  symbol->global = calloc(1, sizeof(*symbol->global));
+  symbol->global->name = strdup(name);
+  symbol->global->type = type;
 
-  def->sym = calloc(1, sizeof(*def->sym));
-  def->sym->kind = S_GLOBAL;
-  def->sym->global = calloc(1, sizeof(*def->sym->global));
-  def->sym->global->name = malloc(strlen(name) + 1);
-  strcpy(def->sym->global->name, name);
-
-  return def->sym->global;
+  return symbol->global;
 }
 
 // add a local variable
+// takes ownership of type
 struct Var *add_local(char *name, struct Type *type) {
   struct Symbol *sym = add_symbol(name);
   sym->kind = S_VAR;
-  sym->var = malloc(sizeof(*sym->var));
-  sym->var->name = malloc(strlen(name));
-  strcpy(sym->var->name, name);
+  sym->var = calloc(1, sizeof(*sym->var));
+  sym->var->name = strdup(name);
   sym->var->type = type;
   return sym->var;
 }
 
 // define a new struct
 // can return pointer to incomplete definition
-struct Struct *add_struct(char *name) {
+struct Tag *add_tag(char *name) {
   // previous definition if it exists
   // if it is in an outer scope we shadow instead of completing
-  struct StDef *prev_def = (void *)find_in_scope(name, struct_scope);
-
-  if (prev_def)
-    return prev_def->struc;
-
-  struct StDef *def = malloc(sizeof(*def));
-  def->struc = calloc(1, sizeof(*def->struc));
-  def->struc->name = malloc(strlen(name) + 1);
-  strcpy(def->struc->name, name);
-
-  struct StructTable *table = (void *)find_in_table(name, (void *)struct_table);
-
-  if (table) {
-    def->next = table->def;
-    table->def = def;
-    if (struct_scope)
-      add_to_scope(&struct_scope, (void *)table);
-  } else {
-    def->next = NULL;
-
-    table = malloc(sizeof(*table));
-    table->name = malloc(strlen(name) + 1);
-    strcpy(table->name, name);
-    table->def = def;
-    table->next = struct_table;
-    struct_table = table;
-    if (struct_scope)
-      add_to_scope(&struct_scope, (void *)table);
+  if (tag_table.scope) {
+    if (find_in_scope(name, &tag_table)) {
+      printf("Semantic error: redefining %s in same scope\n", name);
+      FAIL;
+    }
+  } else if (get_entry(tag_table.map, name)) {
+    printf("Semantic error: redefining %s\n", name);
+    FAIL;
   }
 
-  return def->struc;
+  struct Tag *tag = calloc(1, sizeof(*tag));
+  
+  add_entry(tag_table.map, name, tag);
+
+  if (tag_table.scope) {
+    add_to_scope(&tag_table, name);
+  }
+
+  return tag;
 }
 
 // define a new function
 // can return pointer to incomplete definition
-struct Func *add_func(char *name) {
+// takes ownership of sig
+struct Func *add_func(char *name, struct FuncSig *sig) {
   // functions can only be defined outside of scope
-  if (symbol_scope)
+  if (symbol_table.scope)
     FAIL;
 
-  struct SymbolTable *table = (void *)find_in_table(name, (void *)symbol_table);
+  struct Symbol *entry = get_entry(symbol_table.map, name);
 
-  if (table) {
-    if (table->def && table->def->sym->kind == S_FUNC) {
-      return table->def->sym->func;
+  if (entry) {
+    if (entry->kind == S_FUNC) {
+      if (func_sig_eq(entry->func->sig, sig)) {
+        free_func_sig(sig);
+        return entry->func;
+      } else {
+        printf(
+            "Semantic error: Redefining function with different signature\n");
+        FAIL;
+      }
     } else {
-      printf("Semantic error: redefining symbol %s as function\n", name);
+      printf("Semantic error: Redefining symbol %s as function\n", name);
       FAIL;
     }
   }
 
-  if (table) {
-    if (table->def) {
-      if (table->def->sym->kind == S_FUNC) {
-        return table->def->sym->func;
-      } else {
-        printf("Semantic error: redefining symbol %s as global\n", name);
-        FAIL;
-      }
-    }
-  } else {
-    table = malloc(sizeof(*table));
-    table->name = malloc(strlen(name) + 1);
-    strcpy(table->name, name);
-    table->next = symbol_table;
-    symbol_table = table;
-  }
+  struct Symbol *symbol = add_symbol(name);
+  symbol->kind = S_FUNC;
+  symbol->func = calloc(1, sizeof(*symbol->func));
+  symbol->func->name = strdup(name);
+  symbol->func->sig = sig;
 
-  struct SymDef *def = calloc(1, sizeof(*def));
-  def->next = table->def;
-  table->def = def;
-
-  def->sym = calloc(1, sizeof(*def->sym));
-  def->sym->kind = S_FUNC;
-  def->sym->func = calloc(1, sizeof(*def->sym->func));
-  def->sym->func->name = malloc(strlen(name) + 1);
-  strcpy(def->sym->func->name, name);
-
-  return def->sym->func;
+  return symbol->func;
 }
 
 void debug_symbol(struct Symbol *symbol) {
@@ -411,52 +358,8 @@ void debug_symbol(struct Symbol *symbol) {
   printf("\n");
 }
 
-void debug_symbols() {
-  // walk through and print symbols associated with identifiers
-  printf("Symbols are:\n");
+int is_typedef(char *name) {
+  struct Symbol *symbol = get_entry(symbol_table.map, name);
 
-  struct SymbolTable *sym_entry = symbol_table;
-
-  while (sym_entry) {
-    struct SymDef *def = sym_entry->def;
-
-    while (def) {
-      printf("- %s\n  ", sym_entry->name);
-
-      debug_symbol(sym_entry->def->sym);
-      def = def->next;
-    }
-
-    sym_entry = sym_entry->next;
-  }
-
-  printf("Structs are:\n");
-
-  struct StructTable *st_entry = struct_table;
-
-  while (st_entry) {
-    struct StDef *def = st_entry->def;
-
-    while (def) {
-      printf("- %s\n", st_entry->name);
-
-      struct Field *field = (st_entry->def->struc)->fields;
-
-      while (field != NULL) {
-        printf("    ");
-        debug_type(field->type);
-
-        if (field->name != NULL) {
-          printf(" %s\n", field->name);
-        } else {
-          printf(" anon\n");
-        }
-
-        field = field->next;
-      }
-
-      def = def->next;
-    }
-    st_entry = st_entry->next;
-  }
+  return symbol && symbol->kind == S_TYPEDEF;
 }

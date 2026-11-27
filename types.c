@@ -12,7 +12,7 @@ char *type_repr[] = {
 };
 
 // returns 1 if two types are equivalent
-int compare_func_sig(struct FuncSig *sig1, struct FuncSig *sig2) {
+int func_sig_eq(struct FuncSig *sig1, struct FuncSig *sig2) {
     if (!type_eq(sig1->ret, sig2->ret)) {
       return 0;
     }
@@ -62,7 +62,7 @@ int type_eq(struct Type *l, struct Type *r) {
     return l->struct_type == r->struct_type;
 
   case T_FUNC:
-    return compare_func_sig(l->func_sig, r->func_sig);
+    return func_sig_eq(l->func_sig, r->func_sig);
   }
 
   FAIL;
@@ -242,50 +242,50 @@ void type_verify(struct Type *type) {
 }
 
 void free_func_sig(struct FuncSig *sig) {
-  free_type(sig->ret);
+  // free_type(sig->ret);
 
-  struct Param *param = sig->params;
+  // struct Param *param = sig->params;
 
-  while (param != NULL) {
-    struct Param *new = param->next;
-    free(param->name);
-    free_type(param->type);
-    free(param);
-    param = new;
-  }
+  // while (param != NULL) {
+  //   struct Param *new = param->next;
+  //   free(param->name);
+  //   free_type(param->type);
+  //   free(param);
+  //   param = new;
+  // }
 
-  free(sig);
+  // free(sig);
 }
 
 void free_type(struct Type *type) {
-  if (type->istypedef) {
-    return;
-  }
+  // if (type->istypedef) {
+  //   return;
+  // }
 
-  while (type != NULL) {
-    struct Type *old = type;
+  // while (type != NULL) {
+  //   struct Type *old = type;
 
-    switch (type->kind) {
-    case T_POINTER:
-    case T_ARRAY:
-      type = type->ptr_type;
-      free(old);
-      break;
-    case T_FUNC:
-      free_func_sig(type->func_sig);
-      free(old);
-      return;
-      break;
-    case T_CHAR:
-    case T_FLOAT:
-    case T_VOID:
-    case T_INT:
-    case T_ENUM:
-    case T_UNION:
-    case T_STRUCT:
-      free(old);
-      return;
-      break;
-    }
-  }
+  //   switch (type->kind) {
+  //   case T_POINTER:
+  //   case T_ARRAY:
+  //     type = type->ptr_type;
+  //     free(old);
+  //     break;
+  //   case T_FUNC:
+  //     free_func_sig(type->func_sig);
+  //     free(old);
+  //     return;
+  //     break;
+  //   case T_CHAR:
+  //   case T_FLOAT:
+  //   case T_VOID:
+  //   case T_INT:
+  //   case T_ENUM:
+  //   case T_UNION:
+  //   case T_STRUCT:
+  //     free(old);
+  //     return;
+  //     break;
+  //   }
+  // }
 }

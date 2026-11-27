@@ -71,6 +71,16 @@ struct Symbol {
   };
 };
 
+struct Tag {
+  enum { TAG_STRUCT, TAG_UNION, TAG_ENUM } kind;
+
+  union {
+    struct Struct *struct_;
+    struct Union *union_;
+    struct Enum *enum_;
+  };
+};
+
 extern char *symbol_repr[];
 
 struct Func {
@@ -86,7 +96,7 @@ struct VarList {
   struct VarList *next;
 };
 
-extern struct Func *cur_func;
+extern struct Func *cur_func_scope;
 
 void new_scope();
 void exit_scope();
@@ -97,11 +107,14 @@ void debug_symbols();
 
 struct Symbol *add_symbol(char *name);
 struct Struct *add_struct(char *name);
-struct Func *add_func(char *name);
-struct Global *add_global(char *name);
+struct Func *add_func(char *name, struct FuncSig *sig);
+struct Global *add_global(char *name, struct Type *type);
 struct Var *add_local(char *name, struct Type *type);
 
 struct Symbol *lookup_symbol(char *name);
 struct Struct *lookup_struct(char *name);
+
+// for lexer hack
+int is_typedef(char *name);
 
 #endif
