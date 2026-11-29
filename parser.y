@@ -468,9 +468,13 @@ declaration_list
 
 extern char yytext[];
 extern int column;
+extern char curline[256];
+extern int yylineno;
 
 void yyerror(char const *s)
 {
 	fflush(stdout);
-	printf("\n%*s\n%*s\n", column, "^", column, s);
+	printf("\n%s at line %i\n\n", s, yylineno);
+	printf("%s\n", curline);
+	printf("%*s\n", column, "^");
 }

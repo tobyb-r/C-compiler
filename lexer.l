@@ -1,3 +1,5 @@
+%option yylineno
+
 D			[0-9]
 L			[a-zA-Z_]
 H			[a-fA-F0-9]
@@ -148,38 +150,41 @@ void comment(void)
 }
 
 
+char curline[256];
+
 int column = 0;
 
 void count(void)
 {
-	int i;
+	if (column == 0) {
+		memset(curline, 0, 256);
+	}
 
-	for (i = 0; yytext[i] != '\0'; i++)
-		if (yytext[i] == '\n')
+	if (column < 255) {
+		strncpy(&curline[column], yytext, 255 - column);
+	}
+
+	for (int i = 0; yytext[i] != '\0'; i++)
+	{
+		if (yytext[i] == '\n') {
 			column = 0;
-		else if (yytext[i] == '\t')
-			column += 8 - (column % 8);
-		else
+		} else {
 			column++;
+		}
+	}
 
-	ECHO;
+	// ECHO;
 }
 
+int is_typedef(char *id)
+{
+	return 0;
+}
 
 int check_type(void)
 {
-/*
-* pseudo code --- this is what it should check
-*
-*	if (yytext == type_name)
-*		return TYPE_NAME;
-*
-*	return IDENTIFIER;
-*/
-
-/*
-*	it actually will only return IDENTIFIER
-*/
+	if (is_typedef(yytext))
+		return TYPE_NAME;
 
 	return IDENTIFIER;
 }
