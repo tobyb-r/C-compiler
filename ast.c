@@ -185,5 +185,7 @@ void debug_block_stmt(struct BlockStmt *block) {
     printf("\n");
   }
 
-  printf("}");
+  indentation--;
+
+  printf("%*s}", indentation * 2, "");
 }
