@@ -130,22 +130,21 @@ L?\"(\\.|[^\\"\n])*\"	{ count(); return(STRING_LITERAL); }
 
 %%
 
-int yywrap(void)
-{
+int yywrap(void) {
 	return 1;
 }
 
 
-void comment(void)
-{
+void comment(void) {
 	char c, prev = 0;
   
-	while ((c = input()) != 0)      /* (EOF maps to 0) */
-	{
+	// EOF maps to zero
+	while ((c = input()) != 0) {
 		if (c == '/' && prev == '*')
 			return;
 		prev = c;
 	}
+
 	error("unterminated comment");
 }
 
@@ -154,8 +153,7 @@ char curline[256];
 
 int column = 0;
 
-void count(void)
-{
+void count(void) {
 	if (column == 0) {
 		memset(curline, 0, 256);
 	}
@@ -164,8 +162,7 @@ void count(void)
 		strncpy(&curline[column], yytext, 255 - column);
 	}
 
-	for (int i = 0; yytext[i] != '\0'; i++)
-	{
+	for (int i = 0; yytext[i] != '\0'; i++) {
 		if (yytext[i] == '\n') {
 			column = 0;
 		} else {
@@ -176,13 +173,11 @@ void count(void)
 	// ECHO;
 }
 
-int is_typedef(char *id)
-{
+int is_typedef(char *id) {
 	return 0;
 }
 
-int check_type(void)
-{
+int check_type(void) {
 	if (is_typedef(yytext))
 		return TYPE_NAME;
 

@@ -471,8 +471,7 @@ extern int column;
 extern char curline[256];
 extern int yylineno;
 
-void yyerror(char const *s)
-{
+void yyerror(char const *s) {
 	fflush(stdout);
 	printf("\n%s at line %i\n\n", s, yylineno);
 	printf("%s\n", curline);
